@@ -2,6 +2,10 @@ name: Build Davcast shadow-fix (arm64)
 
 on:
   workflow_dispatch:
+    inputs:
+      branch:
+        description: davcast branch
+        default: shadow-fix
 
 jobs:
   build-davcast-shadowfix:
@@ -33,7 +37,7 @@ jobs:
             -w /workspace \
             -e CCACHE_DIR=/workspace/.ccache \
             -e DAVCAST_TOKEN=${{ secrets.DAVCAST_TOKEN }} \
-            -e DAVCAST_BRANCH=shadow-fix \
+            -e DAVCAST_BRANCH=${{ inputs.branch }} \
             debian:trixie \
             bash -c "
               set -e
