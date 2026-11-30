@@ -33,6 +33,7 @@ jobs:
             -e CCACHE_DIR=/workspace/.ccache \
             -e DAVCAST_TOKEN=${{ secrets.DAVCAST_TOKEN }} \
             -e DAVCAST_BRANCH=diagnostics \
+            -e DAVCAST_STRIP=0 \
             debian:trixie \
             bash -c "
               set -e

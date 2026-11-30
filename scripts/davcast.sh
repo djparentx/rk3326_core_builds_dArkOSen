@@ -59,8 +59,8 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 
 	  printf '%s\n' '' 'if(FLYCAST_LINK_MALI_SHIMS)' '  target_sources(${PROJECT_NAME} PRIVATE gbm_shim.c wayland_egl_shim.c)' '  target_link_libraries(${PROJECT_NAME} PRIVATE gbm)' 'endif()' >> CMakeLists.txt
 
-	  # unstripped (symbols for perf) only for the diagnostics and speed-fix branches
-	  if [[ "$BRANCH" == "diagnostics" || "$BRANCH" == "speed-fix" ]]; then
+	  # stripped unless the workflow passes DAVCAST_STRIP=0 (symbols for perf)
+	  if [[ "${DAVCAST_STRIP:-1}" == "0" ]]; then
 		sed -i 's/LINK_FLAGS_RELEASE -s)/LINK_FLAGS_RELEASE "")/' CMakeLists.txt
 	  fi
 
