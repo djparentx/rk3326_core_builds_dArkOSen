@@ -34,6 +34,7 @@ jobs:
             -e DAVPSP_TOKEN=${{ secrets.DAVPSP_TOKEN }} \
             -e DAVPSP_BRANCH=diagnostics \
             -e DAVPSP_STRIP=0 \
+            -e DAVPSP_EXTRA_FLAGS="-fno-omit-frame-pointer -mno-omit-leaf-frame-pointer" \
             debian:trixie \
             bash -c "
               set -e
