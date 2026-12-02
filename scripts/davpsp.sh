@@ -75,7 +75,10 @@ BASE_VERSION="v1.20.4"
 		exit 1
 	  fi
 
-	  strip davpsp
+	  # stripped unless the workflow passes DAVPSP_STRIP=0 (symbols for perf)
+	  if [[ "${DAVPSP_STRIP:-1}" != "0" ]]; then
+		strip davpsp
+	  fi
 
 	  if [ ! -d "../../davpsp$bitness/" ]; then
 		mkdir -v ../../davpsp$bitness

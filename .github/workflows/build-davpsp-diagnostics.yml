@@ -33,6 +33,7 @@ jobs:
             -e CCACHE_DIR=/workspace/.ccache \
             -e DAVPSP_TOKEN=${{ secrets.DAVPSP_TOKEN }} \
             -e DAVPSP_BRANCH=diagnostics \
+            -e DAVPSP_STRIP=0 \
             debian:trixie \
             bash -c "
               set -e
