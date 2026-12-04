@@ -35,7 +35,7 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		  exit 1
 		fi
 		echo "PGO profile files: $(find "$cur_wd/davcast-pgo" -name '*.gcda' | wc -l)"
-		FLY_FLAGS="$FLY_FLAGS -fprofile-use=$cur_wd/davcast-pgo -fprofile-partial-training -Wno-error=coverage-mismatch"
+		FLY_FLAGS="$FLY_FLAGS -fprofile-use=$cur_wd/davcast-pgo -fprofile-partial-training -fprofile-correction -Wno-error=coverage-mismatch"
 	  fi
 
 	  echo "Building davcast $BRANCH ($FLY_CC, $FLY_FLAGS)"
