@@ -17,6 +17,27 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 	  FLY_LINK=""
 	  FLY_AR="/usr/bin/ar"; FLY_RANLIB="/usr/bin/ranlib"; FLY_BREAKPAD="ON"; FLY_OPENMP="ON"
 
+	  # PGO: DAVCAST_PGO=generate builds an instrumented binary that writes profiles to /opt/davcast/pgo,
+	  # DAVCAST_PGO=use builds with the profiles in profiles/davcast-pgo.tar.gz
+	  PGO="${DAVCAST_PGO:-off}"
+	  if [[ "$PGO" != "off" ]]; then
+		export CCACHE_DISABLE=1
+		FLY_FLAGS="$FLY_FLAGS -fprofile-prefix-path=$cur_wd/davcast-build"
+	  fi
+	  if [[ "$PGO" == "generate" ]]; then
+		FLY_FLAGS="$FLY_FLAGS -fprofile-generate=/opt/davcast/pgo -fprofile-update=prefer-atomic -DDAVCAST_PGO_GEN"
+		FLY_LINK="-fprofile-generate"
+	  elif [[ "$PGO" == "use" ]]; then
+		rm -rf "$cur_wd/davcast-pgo" && mkdir "$cur_wd/davcast-pgo"
+		tar -xzf "$cur_wd/profiles/davcast-pgo.tar.gz" -C "$cur_wd/davcast-pgo"
+		if [[ $? != "0" ]]; then
+		  echo "PGO profiles missing or unreadable: profiles/davcast-pgo.tar.gz.  Stopping here."
+		  exit 1
+		fi
+		echo "PGO profile files: $(find "$cur_wd/davcast-pgo" -name '*.gcda' | wc -l)"
+		FLY_FLAGS="$FLY_FLAGS -fprofile-use=$cur_wd/davcast-pgo -fprofile-partial-training -Wno-error=coverage-mismatch"
+	  fi
+
 	  echo "Building davcast $BRANCH ($FLY_CC, $FLY_FLAGS)"
 
 	  cd $cur_wd
@@ -33,6 +54,7 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 	  fi
 
 	  cd davcast-src/
+	  echo "davcast commit: $(git rev-parse HEAD)"
 	  git submodule update --init --recursive --depth 1
 	  if [ ! -d "core/deps/soundtouch" ]; then
 		git clone https://github.com/stenzek/soundtouch.git core/deps/soundtouch && git -C core/deps/soundtouch checkout b281fda49645c158c2085e1f2e0c3b82c84379ac
