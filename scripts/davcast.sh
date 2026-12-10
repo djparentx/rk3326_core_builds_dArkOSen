@@ -49,6 +49,9 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		  exit 1
 		fi
 		cp patches/flycastsa-patch* patches/flycastsa27-patch* davcast-src/.
+		if [[ "$BRANCH" == "speed-fix" ]]; then
+		  cp patches/davcast-patch* davcast-src/.
+		fi
 		cp mali/shims/gbm_shim.c davcast-src/.
 		cp mali/shims/wayland_egl_shim.c davcast-src/.
 	  fi
@@ -68,8 +71,9 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 	  rm -f flycastsa-patch-004-link-mali-shims.patch
 	  rm -f flycastsa27-patch-008-vulkan-rotate.patch
 
-	  for patching in flycastsa-patch* flycastsa27-patch*
+	  for patching in flycastsa-patch* flycastsa27-patch* davcast-patch*
 	  do
+		[[ -f "$patching" ]] || continue
 		patch -Np1 < "$patching"
 		if [[ $? != "0" ]]; then
 		  echo " "
