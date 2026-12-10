@@ -48,7 +48,6 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		  echo "There was an error while cloning the davcast git.  Stopping here."
 		  exit 1
 		fi
-		cp patches/flycastsa-patch* patches/flycastsa27-patch* davcast-src/.
 		if [[ "$BRANCH" == "speed-fix" ]]; then
 		  cp patches/davcast-patch* davcast-src/.
 		fi
@@ -68,10 +67,7 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		fi
 	  fi
 
-	  rm -f flycastsa-patch-004-link-mali-shims.patch
-	  rm -f flycastsa27-patch-008-vulkan-rotate.patch
-
-	  for patching in flycastsa-patch* flycastsa27-patch* davcast-patch*
+	  for patching in davcast-patch*
 	  do
 		[[ -f "$patching" ]] || continue
 		patch -Np1 < "$patching"
