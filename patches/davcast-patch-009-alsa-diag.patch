@@ -10,18 +10,19 @@
  
  class AlsaAudioBackend : public AudioBackend
  {
-@@ -38,6 +41,10 @@
+@@ -38,6 +41,11 @@
  	static constexpr unsigned int STRETCH_OUT_FRAMES = 2048;
  	static constexpr double MIN_TEMPO = 0.5;
  
 +	// TEMPORARY diagnostics (davcast-patch-009): time the emulation thread waits for FIFO space
 +	std::atomic<u64> pushWaitNs{0};
 +	std::atomic<u32> pushWaits{0};
++	std::atomic<s64> lastWaitNs{0};	// steady_clock time of the last push that waited (DAVCAST_TEMPOPW)
 +
  public:
  	AlsaAudioBackend()
  		: AudioBackend("alsa", "Advanced Linux Sound Architecture") {}
-@@ -182,6 +189,7 @@
+@@ -182,6 +190,7 @@
  			return false;
  		}
  
@@ -29,7 +30,7 @@
  		startWriter();
  		return true;
  	}
-@@ -289,8 +297,13 @@
+@@ -289,8 +298,14 @@
  		std::unique_lock<std::mutex> lock(fifoMutex);
  		if (!writerRun)
  			return 1;
@@ -40,11 +41,12 @@
  			spaceReady.wait(lock, [this, samples] { return !writerRun || fifo.size() - fifoFill >= samples; });
 +			pushWaitNs += (u64)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
 +			pushWaits++;
++			lastWaitNs = (s64)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 +		}
  		if (!writerRun || fifo.size() - fifoFill < samples)
  			return 1;	// stopping, or not waiting and the FIFO is full: drop this block
  
-@@ -301,6 +314,7 @@
+@@ -301,6 +316,7 @@
  			memcpy(&fifo[0], src + first, (samples - first) * sizeof(u32));
  		fifoWrite = (fifoWrite + samples) % fifo.size();
  		fifoFill += samples;
@@ -52,7 +54,7 @@
  		dataReady.notify_one();
  		return 1;
  	}
-@@ -319,7 +333,10 @@
+@@ -319,7 +335,10 @@
  			}
  			failures++;
  			if (rc == -EPIPE)
@@ -63,7 +65,7 @@
  			if (rc < 0 && snd_pcm_recover(handle, (int)rc, 1) < 0)
  				std::this_thread::sleep_for(std::chrono::milliseconds(5));
  		}
-@@ -331,7 +348,14 @@
+@@ -331,7 +350,18 @@
  		std::vector<float> stIn(SAMPLE_COUNT * 2);
  		std::vector<float> stOut(STRETCH_OUT_FRAMES * 2);
  		std::vector<s16> pcm(STRETCH_OUT_FRAMES * 2);
@@ -73,22 +75,35 @@
 +		const double tgtScale = tgtEnv != nullptr && atof(tgtEnv) > 0 ? atof(tgtEnv) : 1.0;
 +		const char *fixEnv = getenv("DAVCAST_TEMPO");
 +		const bool tempoFixed = fixEnv != nullptr && fixEnv[0] == '1';
++		// DAVCAST_TEMPOPW=1: no stretch while a push waited on a full FIFO in the last 100 ms
++		const char *pwEnv = getenv("DAVCAST_TEMPOPW");
++		const bool tempoPw = pwEnv != nullptr && pwEnv[0] == '1';
++		int pwHoldCount = 0;
 +		const double target = (double)std::max<size_t>(buffer_size, 4 * SAMPLE_COUNT) * tgtScale;
 +		double queuedSum = 0.0, alsaSum = 0.0, bankedSum = 0.0;
 +		auto logStart = std::chrono::steady_clock::now();
  		double tempo = 1.0;
  		double tempoSum = 0.0;
  		int tempoCount = 0;
-@@ -359,7 +383,7 @@
+@@ -359,8 +389,15 @@
  			size_t inAlsa = (avail >= 0 && (snd_pcm_uframes_t)avail < buffer_size) ? buffer_size - (size_t)avail : 0;
  			double banked = (double)(queued + inAlsa + stretcher.numSamples());
  			// When the emulator produces audio slower than it plays, stretch it (pitch unchanged) instead of running dry
 -			double wanted = std::min(1.0, std::max(MIN_TEMPO, banked / target));
+-			tempo += (wanted - tempo) * 0.1;
 +			double wanted = tempoFixed ? 1.0 : std::min(1.0, std::max(MIN_TEMPO, banked / target));
- 			tempo += (wanted - tempo) * 0.1;
++			const s64 nowNs = (s64)std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++			if (tempoPw && nowNs - lastWaitNs.load() < 100000000)
++			{
++				tempo = 1.0;	// FIFO was full: the reserve is ample, stretching only blocks the emulator
++				pwHoldCount++;
++			}
++			else
++				tempo += (wanted - tempo) * 0.1;
  			stretcher.setTempo(tempo);
  
-@@ -376,10 +400,19 @@
+ 			const s16 *src = (const s16 *)chunk.data();
+@@ -376,10 +413,20 @@
  			}
  
  			tempoSum += tempo;
@@ -101,11 +116,12 @@
 +				const auto logNow = std::chrono::steady_clock::now();
 +				const double secs = std::chrono::duration<double>(logNow - logStart).count();
 +				logStart = logNow;
-+				NOTICE_LOG(AUDIO, "ALSA: average tempo %.3f, underruns %d, queued %6.0f, alsa %6.0f, banked %6.0f, target %6.0f, pushwait %6.1f ms/s, waits %5.1f /s",
++				NOTICE_LOG(AUDIO, "ALSA: average tempo %.3f, underruns %d, queued %6.0f, alsa %6.0f, banked %6.0f, target %6.0f, pushwait %6.1f ms/s, waits %5.1f /s, pwhold %5.1f %%",
 +						tempoSum / tempoCount, underruns, queuedSum / tempoCount, alsaSum / tempoCount, bankedSum / tempoCount,
-+						target, (double)pushWaitNs.exchange(0) / 1e6 / secs, (double)pushWaits.exchange(0) / secs);
++						target, (double)pushWaitNs.exchange(0) / 1e6 / secs, (double)pushWaits.exchange(0) / secs, 100.0 * pwHoldCount / tempoCount);
  				tempoSum = 0.0;
 +				queuedSum = alsaSum = bankedSum = 0.0;
++				pwHoldCount = 0;
  				tempoCount = 0;
  			}
  			lock.lock();
