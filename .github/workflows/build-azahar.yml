@@ -19,6 +19,38 @@ jobs:
             azahar-ccache-${{ hashFiles('scripts/azahar.sh', 'patches/azahar-patch-*', 'pgo/azahar-*') }}-
             azahar-ccache-
 
+      - name: Write Azahar .info and retroarch.cfg.azahar
+        run: |
+          mkdir -p cores64
+          cat > cores64/azahar_libretro.info <<'INFO'
+          display_name = "Nintendo - 3DS (Azahar)"
+          authors = "azahar-emu"
+          supported_extensions = "3ds|3dsx|app|axf|bcci|bcxi|cci|cxi|elf|z3dsx|zcci|zcxi"
+          corename = "Azahar"
+          license = "GPLv3"
+          permissions = ""
+          display_version = "2127.0.1"
+          categories = "Emulator"
+          manufacturer = "Nintendo"
+          systemname = "3DS"
+          systemid = "3ds"
+          database = "Nintendo - Nintendo 3DS"
+          supports_no_game = "false"
+          savestate = "true"
+          savestate_features = "basic"
+          cheats = "false"
+          input_descriptors = "true"
+          core_options = "true"
+          core_options_version = "2.0"
+          hw_render = "true"
+          required_hw_api = "OpenGL ES >= 3.2 | Vulkan >= 1.1"
+          needs_fullpath = "true"
+          firmware_count = 0
+          INFO
+          cat > cores64/retroarch.cfg.azahar <<'CFG'
+          video_driver = "vulkan"
+          CFG
+
       - name: Build Azahar in aarch64 Debian Trixie container
         run: |
           mkdir -p ${{ github.workspace }}/.ccache
@@ -61,3 +93,5 @@ jobs:
           path: |
             cores64/azahar_libretro.so
             cores64/azahar_libretro.so.commit
+            cores64/azahar_libretro.info
+            cores64/retroarch.cfg.azahar
