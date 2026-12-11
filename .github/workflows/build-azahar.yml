@@ -10,12 +10,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cache ccache
-        uses: actions/cache@v4
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.ccache
-          key: azahar-ccache-${{ hashFiles('scripts/azahar.sh', 'patches/azahar-patch-*', 'pgo/azahar-*') }}
+          key: azahar-ccache-${{ hashFiles('scripts/azahar.sh', 'patches/azahar-patch-*', 'pgo/azahar-*') }}-${{ github.run_id }}
           restore-keys: |
+            azahar-ccache-${{ hashFiles('scripts/azahar.sh', 'patches/azahar-patch-*', 'pgo/azahar-*') }}-
             azahar-ccache-
 
       - name: Build Azahar in aarch64 Debian Trixie container
@@ -30,7 +31,7 @@ jobs:
             bash -c "
               set -e
               apt-get update
-              apt-get install -y build-essential git cmake ninja-build clang pkg-config python3 ccache file
+              apt-get install -y build-essential git cmake ninja-build clang pkg-config python3 ccache file libzstd-dev
               mkdir -p /usr/local/lib/aarch64-linux-gnu
               printf '#!/bin/sh\nexec ccache /usr/bin/clang \"\$@\"\n' > /usr/local/bin/ccache-clang
               printf '#!/bin/sh\nexec ccache /usr/bin/clang++ \"\$@\"\n' > /usr/local/bin/ccache-clang++
@@ -44,6 +45,13 @@ jobs:
               file cores64/azahar_libretro.so
               cat cores64/azahar_libretro.so.commit
             "
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: azahar-ccache-${{ hashFiles('scripts/azahar.sh', 'patches/azahar-patch-*', 'pgo/azahar-*') }}-${{ github.run_id }}
 
       - name: Upload Azahar core
         uses: actions/upload-artifact@v4
