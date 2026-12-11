@@ -1,0 +1,52 @@
+name: Build Davcast libretro core (arm64)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-davcast-libretro:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: davcast-libretro-ccache-${{ hashFiles('scripts/davcast_libretro.sh') }}
+          restore-keys: |
+            davcast-libretro-ccache-
+
+      - name: Build Davcast libretro core in aarch64 Debian Trixie container
+        run: |
+          mkdir -p ${{ github.workspace }}/.ccache
+          docker run --rm --platform linux/arm64 \
+            -v ${{ github.workspace }}:/workspace \
+            -w /workspace \
+            -e CCACHE_DIR=/workspace/.ccache \
+            -e DAVCAST_TOKEN=${{ secrets.DAVCAST_TOKEN }} \
+            debian:trixie \
+            bash -c "
+              set -e
+              apt-get update
+              apt-get install -y build-essential git cmake pkg-config ccache libomp-dev \
+                libdrm-dev libgbm-dev libegl1-mesa-dev libgles2-mesa-dev \
+                libcurl4-openssl-dev zlib1g-dev libpng-dev \
+                libzip-dev liblzma-dev
+              ccache --max-size=2G
+              ./builds.sh davcast_libretro
+              ccache --show-stats
+            "
+
+      - name: Upload built DavCast libretro core
+        uses: actions/upload-artifact@v4
+        with:
+          name: davcast_libretro
+          if-no-files-found: error
+          path: davcast_libretro.so
