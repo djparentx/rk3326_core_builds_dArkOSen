@@ -1,0 +1,55 @@
+name: Build Azahar libretro core
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-azahar-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: azahar-ccache-${{ hashFiles('scripts/azahar.sh', 'patches/azahar-patch-*', 'pgo/azahar-*') }}
+          restore-keys: |
+            azahar-ccache-
+
+      - name: Build Azahar in aarch64 Debian Trixie container
+        run: |
+          mkdir -p ${{ github.workspace }}/.ccache
+          docker run --rm --platform linux/arm64 \
+            -v ${{ github.workspace }}:/home/ark/rk3566_core_builds \
+            -w /home/ark/rk3566_core_builds \
+            -e CCACHE_DIR=/home/ark/rk3566_core_builds/.ccache \
+            -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
+            debian:trixie \
+            bash -c "
+              set -e
+              apt-get update
+              apt-get install -y build-essential git cmake ninja-build clang pkg-config python3 ccache file
+              mkdir -p /usr/local/lib/aarch64-linux-gnu
+              printf '#!/bin/sh\nexec ccache /usr/bin/clang \"\$@\"\n' > /usr/local/bin/ccache-clang
+              printf '#!/bin/sh\nexec ccache /usr/bin/clang++ \"\$@\"\n' > /usr/local/bin/ccache-clang++
+              chmod +x /usr/local/bin/ccache-clang /usr/local/bin/ccache-clang++
+              export CLANG_CC=/usr/local/bin/ccache-clang
+              export CLANG_CXX=/usr/local/bin/ccache-clang++
+              ccache --max-size=2G
+              ccache --zero-stats
+              ./builds.sh azahar
+              ccache --show-stats
+              file cores64/azahar_libretro.so
+              cat cores64/azahar_libretro.so.commit
+            "
+
+      - name: Upload Azahar core
+        uses: actions/upload-artifact@v4
+        with:
+          name: azahar-libretro
+          if-no-files-found: error
+          path: |
+            cores64/azahar_libretro.so
+            cores64/azahar_libretro.so.commit

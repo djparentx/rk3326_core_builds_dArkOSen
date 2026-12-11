@@ -137,8 +137,8 @@ PGO_SHA256="6bc737fde2393867de0f22a49b6ab7c5e231de22b1111a262903526141c82b2a"
 		-DENABLE_TESTS=OFF \
 		-DENABLE_LTO=OFF \
 		-DCITRA_WARNINGS_AS_ERRORS=OFF \
-		-DCMAKE_C_FLAGS="-mcpu=cortex-a55 -O3 ${pgo_flags}" \
-		-DCMAKE_CXX_FLAGS="-DUSING_GLES -mcpu=cortex-a55 -O3 ${pgo_flags}"
+		-DCMAKE_C_FLAGS="-mcpu=cortex-a35 -O3 ${pgo_flags}" \
+		-DCMAKE_CXX_FLAGS="-DUSING_GLES -mcpu=cortex-a35 -O3 ${pgo_flags}"
 	  ninja -j$(nproc) citra_libretro
 
 	  if [[ $? != "0" ]]; then
