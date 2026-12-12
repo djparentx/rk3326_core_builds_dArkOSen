@@ -2,3 +2,4 @@
 *.zip binary
 *.so binary
 *.tar.gz binary
+*.gz binary
