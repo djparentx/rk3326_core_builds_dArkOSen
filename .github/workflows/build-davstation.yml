@@ -3,10 +3,10 @@ name: Build DavStation (native arm64)
 on:
   workflow_dispatch:
     inputs:
-      davstation_ref:
-        description: "DavStation branch, tag or commit"
-        required: false
-        default: "main"
+      ref:
+        description: DavStation branch or tag to build (main = latest, v1.0.0 = release)
+        required: true
+        default: 'main'
 
 jobs:
   build-openbios:
@@ -70,7 +70,7 @@ jobs:
           DAVSTATION_TOKEN: ${{ secrets.DAVSTATION_TOKEN }}
         run: |
           git clone "https://x-access-token:${DAVSTATION_TOKEN}@github.com/djparentx/DavStation.git" davstation-src
-          git -C davstation-src fetch -q origin "${{ github.event.inputs.davstation_ref }}"
+          git -C davstation-src fetch -q origin "${{ inputs.ref }}"
           git -C davstation-src checkout -q FETCH_HEAD
 
       - name: Restore dependency cache
@@ -82,7 +82,7 @@ jobs:
       - name: Build DavStation
         shell: bash
         env:
-          DAV_REF: ${{ github.event.inputs.davstation_ref }}
+          DAV_REF: ${{ inputs.ref }}
         run: |
           chmod +x scripts/davstation.sh davstation-src/scripts/deps/build-dependencies-linux.sh
           ./scripts/davstation.sh
