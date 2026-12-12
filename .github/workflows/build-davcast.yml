@@ -2,6 +2,11 @@ name: Build Davcast (arm64)
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Davcast branch or tag to build (main = latest, v1.0.0 = release)
+        required: true
+        default: 'main'
 
 jobs:
   build-davcast:
@@ -24,6 +29,8 @@ jobs:
             davcast-ccache-
 
       - name: Build Davcast in aarch64 Debian Trixie container
+        env:
+          DAVCAST_REF: ${{ inputs.ref }}
         run: |
           mkdir -p ${{ github.workspace }}/.ccache
           docker run --rm --platform linux/arm64 \
@@ -33,6 +40,7 @@ jobs:
             -e DAVCAST_TOKEN=${{ secrets.DAVCAST_TOKEN }} \
             -e DAVCAST_STRIP=1 \
             -e DAVCAST_PGO=use \
+            -e DAVCAST_BRANCH="$DAVCAST_REF" \
             debian:trixie \
             bash -c "
               set -e

@@ -18,7 +18,7 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 	  FLY_AR="/usr/bin/ar"; FLY_RANLIB="/usr/bin/ranlib"; FLY_BREAKPAD="ON"; FLY_OPENMP="ON"
 
 	  # PGO: DAVCAST_PGO=generate builds an instrumented binary that writes profiles to /opt/davcast/pgo,
-	  # DAVCAST_PGO=use builds with the profiles in profiles/davcast-pgo.tar.gz
+	  # DAVCAST_PGO=use builds with the profiles in pgo/davcast-pgo.tar.gz of the Davcast repo
 	  PGO="${DAVCAST_PGO:-off}"
 	  if [[ "$PGO" != "off" ]]; then
 		export CCACHE_DISABLE=1
@@ -28,13 +28,6 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		FLY_FLAGS="$FLY_FLAGS -fprofile-generate=/opt/davcast/pgo -fprofile-update=prefer-atomic -DDAVCAST_PGO_GEN"
 		FLY_LINK="-fprofile-generate"
 	  elif [[ "$PGO" == "use" ]]; then
-		rm -rf "$cur_wd/davcast-pgo" && mkdir "$cur_wd/davcast-pgo"
-		tar -xzf "$cur_wd/profiles/davcast-pgo.tar.gz" -C "$cur_wd/davcast-pgo"
-		if [[ $? != "0" ]]; then
-		  echo "PGO profiles missing or unreadable: profiles/davcast-pgo.tar.gz.  Stopping here."
-		  exit 1
-		fi
-		echo "PGO profile files: $(find "$cur_wd/davcast-pgo" -name '*.gcda' | wc -l)"
 		FLY_FLAGS="$FLY_FLAGS -fprofile-use=$cur_wd/davcast-pgo -fprofile-partial-training -fprofile-correction -Wno-error=coverage-mismatch"
 	  fi
 
@@ -53,6 +46,16 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		fi
 		cp mali/shims/gbm_shim.c davcast-src/.
 		cp mali/shims/wayland_egl_shim.c davcast-src/.
+	  fi
+
+	  if [[ "$PGO" == "use" ]]; then
+		rm -rf "$cur_wd/davcast-pgo" && mkdir "$cur_wd/davcast-pgo"
+		tar -xzf "$cur_wd/davcast-src/pgo/davcast-pgo.tar.gz" -C "$cur_wd/davcast-pgo"
+		if [[ $? != "0" ]]; then
+		  echo "PGO profiles missing or unreadable: davcast-src/pgo/davcast-pgo.tar.gz.  Stopping here."
+		  exit 1
+		fi
+		echo "PGO profile files: $(find "$cur_wd/davcast-pgo" -name '*.gcda' | wc -l)"
 	  fi
 
 	  cd davcast-src/
