@@ -2,6 +2,11 @@ name: Build DavPSP (arm64)
 
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: DavPSP branch or tag to build (main = latest, v1.0.0 = release)
+        required: true
+        default: 'main'
 
 jobs:
   build-davpsp:
@@ -24,6 +29,8 @@ jobs:
             davpsp-ccache-
 
       - name: Build DavPSP in aarch64 Debian Trixie container
+        env:
+          DAVPSP_REF: ${{ inputs.ref }}
         run: |
           mkdir -p ${{ github.workspace }}/.ccache
           docker run --rm --platform linux/arm64 \
@@ -32,6 +39,7 @@ jobs:
             -e CCACHE_DIR=/workspace/.ccache \
             -e DAVPSP_TOKEN=${{ secrets.DAVPSP_TOKEN }} \
             -e DAVPSP_STRIP=1 \
+            -e DAVPSP_BRANCH="$DAVPSP_REF" \
             debian:trixie \
             bash -c "
               set -e
