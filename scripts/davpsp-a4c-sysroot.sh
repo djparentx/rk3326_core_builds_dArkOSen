@@ -2,7 +2,7 @@
 
 ##################################################################
 # Ubuntu 18.04 arm64 sysroot (glibc 2.27) for the Arkos4Clone    #
-# build of DavPSP. Run on an Ubuntu host, no root needed:        #
+# builds of DavPSP and DavStation. Ubuntu host, no root needed:  #
 #   bash scripts/davpsp-a4c-sysroot.sh <sysroot folder>          #
 ##################################################################
 
@@ -44,7 +44,7 @@ APT_CONFIG="$W/apt.conf" apt-get -y --download-only --no-install-recommends inst
   libc6-dev libstdc++-7-dev libgcc-7-dev \
   libdrm-dev libgbm-dev libegl1-mesa-dev libgles2-mesa-dev \
   libx11-dev libsm-dev libxext-dev libudev-dev libasound2-dev \
-  libfreetype6-dev zlib1g-dev libcurl4-openssl-dev
+  libfreetype6-dev zlib1g-dev libcurl4-openssl-dev libdbus-1-dev
 
 for deb in "$W"/cache/archives/*.deb; do
   dpkg-deb -x "$deb" "$S"

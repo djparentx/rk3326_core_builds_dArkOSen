@@ -13,6 +13,10 @@ DAV_REPO="https://github.com/djparentx/DavStation.git"
 DAV_REF="${DAV_REF:-main}"
 SDL3_BRANCH="release-3.4.16"
 CLANG_VER="19"
+LLVM_TAG="llvmorg-19.1.7"
+# trixie (default), or a4c: old glibc build for Arkos4Clone, needs DAV_SYSROOT
+# (made by scripts/davpsp-a4c-sysroot.sh)
+TARGET="${DAV_TARGET:-trixie}"
 SRC="$cur_wd/davstation-src"
 DEPS="$cur_wd/davstation-deps"
 DEPS_BUILD="$cur_wd/davstation-deps-build"
@@ -34,14 +38,74 @@ git checkout -q FETCH_HEAD
 DAV_COMMIT=$(git rev-parse HEAD)
 echo "DavStation commit: $DAV_COMMIT"
 
+CC_BIN="clang-$CLANG_VER"
+CXX_BIN="clang++-$CLANG_VER"
+DEPS_SYSTEM=(-system-freetype -system-harfbuzz -system-libjpeg -system-libpng -system-libwebp -system-zstd -system-qt)
+
+if [[ "$TARGET" == "a4c" ]]; then
+  S="${DAV_SYSROOT:?DAV_SYSROOT is not set}"
+  TC="$cur_wd/davstation-a4c-tools"
+  LCXX="$DEPS/libcxx"
+  mkdir -p "$TC"
+  printf '%s\n' "--target=aarch64-linux-gnu" "--sysroot=$S" "-fuse-ld=lld" > "$TC/c.cfg"
+  # MAP_FIXED_NOREPLACE (Linux 4.17) is not in these headers; older kernels ignore the flag and
+  # DavStation checks the returned address itself
+  # libc++ is linked in: the device's libstdc++ is too old for C++20
+  printf '%s\n' "@c.cfg" "-stdlib=libc++" "-stdlib++-isystem $LCXX/include/c++/v1" "-L$LCXX/lib" \
+    "-lpthread" "-Wl,--exclude-libs,libc++.a" "-DMAP_FIXED_NOREPLACE=0x100000" > "$TC/cxx.cfg"
+  printf '#!/bin/sh\nexec clang-%s --config=%s/c.cfg "$@"\n' "$CLANG_VER" "$TC" > "$TC/clang-a4c"
+  printf '#!/bin/sh\nexec clang++-%s --config=%s/cxx.cfg "$@"\n' "$CLANG_VER" "$TC" > "$TC/clang++-a4c"
+  chmod +x "$TC/clang-a4c" "$TC/clang++-a4c"
+  CC_BIN="$TC/clang-a4c"
+  CXX_BIN="$TC/clang++-a4c"
+  printf '%s\n' \
+    "set(CMAKE_SYSTEM_NAME Linux)" \
+    "set(CMAKE_SYSTEM_PROCESSOR aarch64)" \
+    "set(CMAKE_SYSROOT $S)" \
+    "set(CMAKE_C_COMPILER $CC_BIN)" \
+    "set(CMAKE_CXX_COMPILER $CXX_BIN)" \
+    "set(CMAKE_ASM_COMPILER $CC_BIN)" \
+    "set(CMAKE_FIND_ROOT_PATH $DEPS $S)" \
+    "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)" \
+    "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)" \
+    "set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)" \
+    "set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)" > "$TC/a4c.cmake"
+  export CC="$CC_BIN" CXX="$CXX_BIN" CMAKE_TOOLCHAIN_FILE="$TC/a4c.cmake"
+  export PKG_CONFIG_SYSROOT_DIR="$S"
+  export PKG_CONFIG_LIBDIR="$S/usr/lib/aarch64-linux-gnu/pkgconfig:$S/usr/lib/pkgconfig:$S/usr/share/pkgconfig"
+  # the device's own image libraries are too old: build them and ship them in lib/
+  DEPS_SYSTEM=(-system-qt)
+fi
+
 # Dependencies (skipped when restored from cache)
 if [ ! -f "$DEPS/.complete" ]; then
   rm -rf "$DEPS" "$DEPS_BUILD"
   mkdir -p "$DEPS" "$DEPS_BUILD"
   cd "$DEPS_BUILD"
 
+  if [[ "$TARGET" == "a4c" ]]; then
+    git clone --depth 1 --filter=blob:none --sparse -b "$LLVM_TAG" https://github.com/llvm/llvm-project.git llvm
+    git -C llvm sparse-checkout set runtimes libcxx libcxxabi cmake llvm/cmake llvm/utils
+    # -nostdlib++: the compiler links libc++, which is only being built here
+    cmake -S llvm/runtimes -B llvm/build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_CXX_FLAGS="-nostdlib++" \
+      -DCMAKE_INSTALL_PREFIX="$LCXX" \
+      -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+      -DLIBCXX_ENABLE_SHARED=OFF \
+      -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
+      -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
+      -DLIBCXX_INCLUDE_TESTS=OFF \
+      -DLIBCXXABI_ENABLE_SHARED=OFF \
+      -DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
+      -DLIBCXXABI_INCLUDE_TESTS=OFF \
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+    cmake --build llvm/build --parallel
+    cmake --install llvm/build
+  fi
+
   "$SRC/scripts/deps/build-dependencies-linux.sh" \
-    -system-freetype -system-harfbuzz -system-libjpeg -system-libpng -system-libwebp -system-zstd -system-qt \
+    "${DEPS_SYSTEM[@]}" \
     "$DEPS" || { echo "build-dependencies-linux.sh failed. Stopping here."; exit 1; }
 
   # SDL3 for headers and linking only. The device uses its own patched SDL3 at runtime.
@@ -78,8 +142,8 @@ cd "$SRC"
 TUNE_FLAGS="-mcpu=cortex-a35+nocrypto"
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_COMPILER=clang-$CLANG_VER \
-  -DCMAKE_CXX_COMPILER=clang++-$CLANG_VER \
+  -DCMAKE_C_COMPILER="$CC_BIN" \
+  -DCMAKE_CXX_COMPILER="$CXX_BIN" \
   -DCMAKE_AR=/usr/bin/llvm-ar-$CLANG_VER \
   -DCMAKE_RANLIB=/usr/bin/llvm-ranlib-$CLANG_VER \
   -DCMAKE_C_FLAGS="$TUNE_FLAGS" \
@@ -149,6 +213,17 @@ ls -l "$OUT/bin/lib"
   readelf -W --dyn-syms "$OUT/bin/davstation" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true
 } > "$OUT/build-info.txt"
 cat "$OUT/build-info.txt"
+
+if [[ "$TARGET" == "a4c" ]]; then
+  for f in "$OUT/bin/davstation" "$OUT"/bin/lib/*; do
+    max=$(readelf -V "$f" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -uV | tail -1)
+    printf '%-32s GLIBC_%s\n' "$(basename "$f")" "$max"
+    if [[ "$(printf '%s\n' "$max" 2.30 | sort -V | tail -1)" != "2.30" ]] || readelf -d "$f" | grep -q 'libstdc++'; then
+      echo "$(basename "$f") needs a newer glibc than Arkos4Clone has, or libstdc++. Stopping here."
+      exit 1
+    fi
+  done
+fi
 
 tar -zcf "$OUT/davstation_pkg.tar.gz" -C "$OUT/bin" .
 

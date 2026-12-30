@@ -7,6 +7,13 @@ on:
         description: DavStation branch or tag to build (main = latest, v1.0.0 = release)
         required: true
         default: 'main'
+      target:
+        description: trixie = dArkOSen, a4c = Arkos4Clone (old glibc)
+        type: choice
+        options:
+          - trixie
+          - a4c
+        default: trixie
 
 jobs:
   build-openbios:
@@ -33,8 +40,39 @@ jobs:
         with:
           name: openbios
           path: openbios-out/
+
+  a4c-sysroot:
+    if: inputs.target == 'a4c'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache sysroot
+        uses: actions/cache@v4
+        with:
+          path: a4c-sysroot.tar.gz
+          key: a4c-sysroot-tar-${{ hashFiles('scripts/davpsp-a4c-sysroot.sh') }}
+
+      - name: Make sysroot
+        shell: bash
+        run: |
+          if [ ! -f a4c-sysroot.tar.gz ]; then
+            bash scripts/davpsp-a4c-sysroot.sh "$RUNNER_TEMP/a4c-sysroot"
+            tar -czf a4c-sysroot.tar.gz -C "$RUNNER_TEMP" a4c-sysroot
+          fi
+
+      - name: Upload sysroot
+        uses: actions/upload-artifact@v4
+        with:
+          name: a4c-sysroot
+          path: a4c-sysroot.tar.gz
+          retention-days: 1
+
   build-davstation-arm64:
-    needs: build-openbios
+    needs: [build-openbios, a4c-sysroot]
+    if: ${{ !cancelled() && needs.build-openbios.result == 'success' && needs.a4c-sysroot.result != 'failure' }}
     runs-on: ubuntu-24.04-arm
     container:
       image: debian:trixie
@@ -60,6 +98,17 @@ jobs:
           name: openbios
           path: openbios
 
+      - name: Download sysroot
+        if: inputs.target == 'a4c'
+        uses: actions/download-artifact@v4
+        with:
+          name: a4c-sysroot
+
+      - name: Unpack sysroot
+        if: inputs.target == 'a4c'
+        shell: bash
+        run: tar -xzf a4c-sysroot.tar.gz
+
       - name: Set safe directory
         shell: bash
         run: git config --global --add safe.directory "*"
@@ -77,21 +126,23 @@ jobs:
         uses: actions/cache@v4
         with:
           path: davstation-deps
-          key: davstation-deps-trixie-arm64-${{ hashFiles('davstation-src/scripts/deps/build-dependencies-linux.sh') }}-sdl3-release-3.4.16
+          key: ${{ inputs.target == 'a4c' && format('davstation-deps-a4c-{0}-{1}', hashFiles('scripts/davstation.sh'), hashFiles('scripts/davpsp-a4c-sysroot.sh')) || 'davstation-deps-trixie' }}-arm64-${{ hashFiles('davstation-src/scripts/deps/build-dependencies-linux.sh') }}-sdl3-release-3.4.16
 
       - name: Build DavStation
         shell: bash
         env:
           DAV_REF: ${{ inputs.ref }}
+          DAV_TARGET: ${{ inputs.target }}
         run: |
           chmod +x scripts/davstation.sh davstation-src/scripts/deps/build-dependencies-linux.sh
+          export DAV_SYSROOT="$PWD/a4c-sysroot"
           ./scripts/davstation.sh
 
       - name: Upload DavStation
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: davstation-arm64
+          name: ${{ inputs.target == 'a4c' && 'davstation-a4c' || 'davstation-arm64' }}
           if-no-files-found: warn
           path: |
             davstation-64/davstation_pkg.tar.gz
