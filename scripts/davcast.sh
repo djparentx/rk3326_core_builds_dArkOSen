@@ -63,7 +63,9 @@ SDL2_VERSION="2.30.10"
 		  "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)" \
 		  "set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)" \
 		  "set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)" > "$TC/a4c.cmake"
-		TARGET_CMAKE=(-DCMAKE_TOOLCHAIN_FILE="$TC/a4c.cmake")
+		# libzip from the DavCast source: Arkos4Clone and dArkOS4Clone have different versions
+		# (compat.o makes libzip think glibc has arc4random)
+		TARGET_CMAKE=(-DCMAKE_TOOLCHAIN_FILE="$TC/a4c.cmake" -DUSE_HOST_LIBZIP=OFF -DHAVE_ARC4RANDOM=OFF)
 		export PKG_CONFIG_SYSROOT_DIR="$S"
 		export PKG_CONFIG_LIBDIR="$LIBS/pkgconfig:$S/usr/lib/pkgconfig:$S/usr/share/pkgconfig"
 
