@@ -9,6 +9,10 @@
 cur_wd="$PWD"
 bitness="$(getconf LONG_BIT)"
 BRANCH="${DAVCAST_BRANCH:-main}"
+# trixie (default), or a4c: old glibc build for Arkos4Clone, needs DAVCAST_SYSROOT
+# (made by scripts/davpsp-a4c-sysroot.sh)
+TARGET="${DAVCAST_TARGET:-trixie}"
+SDL2_VERSION="2.30.10"
 
 	# davcast build
 	if [[ "$var" == "davcast" ]] && [[ "$bitness" == "64" ]]; then
@@ -16,6 +20,70 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 	  FLY_FLAGS="-Ofast -march=armv8-a+crc -mtune=cortex-a35 -ftree-vectorize -funsafe-math-optimizations -DNDEBUG"
 	  FLY_LINK=""
 	  FLY_AR="/usr/bin/ar"; FLY_RANLIB="/usr/bin/ranlib"; FLY_BREAKPAD="ON"; FLY_OPENMP="ON"
+
+	  TARGET_CMAKE=()
+	  if [[ "$TARGET" == "a4c" ]]; then
+		S="${DAVCAST_SYSROOT:?DAVCAST_SYSROOT is not set}"
+		TC="$cur_wd/davcast-a4c-tools"
+		LIBS="$S/usr/lib/aarch64-linux-gnu"
+		mkdir -p "$TC"
+		# GCC's own headers, then the sysroot's: nothing from this container's glibc
+		SYS_INC="-isystem $(gcc -print-file-name=include) -isystem $S/usr/include/aarch64-linux-gnu -isystem $S/usr/include"
+		# GCC 14's C++ headers expect thread functions from glibc 2.30, the sysroot has 2.27
+		mkdir -p "$TC/include/bits" "$TC/include/sys"
+		printf '%s\n' \
+		  "#pragma GCC system_header" \
+		  "#include_next <bits/c++config.h>" \
+		  "#undef _GLIBCXX_USE_PTHREAD_COND_CLOCKWAIT" \
+		  "#undef _GLIBCXX_USE_PTHREAD_MUTEX_CLOCKLOCK" \
+		  "#undef _GLIBCXX_USE_PTHREAD_RWLOCK_CLOCKLOCK" \
+		  "#define _GLIBCXX_GTHREAD_USE_WEAK 0" > "$TC/include/bits/c++config.h"
+		# same locking and shared_ptr code as the PGO profile was made with (davcast-a4c-compat.c has the variable)
+		echo 'extern "C" char __libc_single_threaded;' > "$TC/include/sys/single_threaded.h"
+		CXX_INC="-isystem $TC/include $(g++ -xc++ -E -v /dev/null 2>&1 | grep '^ /.*/c++/' | xargs -n1 realpath | sed 's/^/-isystem /' | tr '\n' ' ')"
+		SYS_LIB="-B$LIBS/ -L$LIBS -L$S/lib/aarch64-linux-gnu"
+		printf '#!/bin/sh\nexec gcc --sysroot=%s -nostdinc %s %s "$@"\n' "$S" "$SYS_INC" "$SYS_LIB" > "$TC/gcc-a4c"
+		printf '#!/bin/sh\nexec g++ --sysroot=%s -nostdinc %s %s %s "$@"\n' "$S" "$CXX_INC" "$SYS_INC" "$SYS_LIB" > "$TC/g++-a4c"
+		chmod +x "$TC/gcc-a4c" "$TC/g++-a4c"
+		FLY_CC="$TC/gcc-a4c"; FLY_CXX="$TC/g++-a4c"
+
+		# OpenMP: link the sysroot library, the device has a newer one of the same kind
+		ln -sfn libgomp.so.1 "$LIBS/libgomp.so"
+
+		# GCC 14's libstdc++ is linked in: the device's is too old
+		"$FLY_CC" -O2 -fPIC -c "$cur_wd/scripts/davcast-a4c-compat.c" -o "$TC/compat.o" || exit 1
+		FLY_LINK="$TC/compat.o -static-libstdc++"
+
+		printf '%s\n' \
+		  "set(CMAKE_SYSTEM_NAME Linux)" \
+		  "set(CMAKE_SYSTEM_PROCESSOR aarch64)" \
+		  "set(CMAKE_SYSROOT $S)" \
+		  "set(CMAKE_FIND_ROOT_PATH $S)" \
+		  "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)" \
+		  "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)" \
+		  "set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)" \
+		  "set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)" > "$TC/a4c.cmake"
+		TARGET_CMAKE=(-DCMAKE_TOOLCHAIN_FILE="$TC/a4c.cmake")
+		export PKG_CONFIG_SYSROOT_DIR="$S"
+		export PKG_CONFIG_LIBDIR="$LIBS/pkgconfig:$S/usr/lib/pkgconfig:$S/usr/share/pkgconfig"
+
+		# SDL2 for headers and linking only; the device's own SDL2 runs it
+		if [[ ! -f "$LIBS/libSDL2.so" ]]; then
+		  git clone --depth 1 --branch release-${SDL2_VERSION} https://github.com/libsdl-org/SDL.git sdl2-src &&
+		  cmake -S sdl2-src -B sdl2-build "${TARGET_CMAKE[@]}" \
+			-DCMAKE_C_COMPILER="$FLY_CC" -DCMAKE_CXX_COMPILER="$FLY_CXX" \
+			-DCMAKE_BUILD_TYPE=Release \
+			-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib/aarch64-linux-gnu \
+			-DSDL_STATIC=OFF -DSDL_TEST=OFF &&
+		  cmake --build sdl2-build -j$(nproc) &&
+		  DESTDIR="$S" cmake --install sdl2-build
+		  if [[ $? != "0" ]]; then
+			echo "There was an error while building SDL2.  Stopping here."
+			exit 1
+		  fi
+		  rm -rf sdl2-src sdl2-build
+		fi
+	  fi
 
 	  # PGO: DAVCAST_PGO=generate builds an instrumented binary that writes profiles to /opt/davcast/pgo,
 	  # DAVCAST_PGO=use builds with the profiles in pgo/davcast-pgo.tar.gz of the Davcast repo
@@ -26,7 +94,7 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 	  fi
 	  if [[ "$PGO" == "generate" ]]; then
 		FLY_FLAGS="$FLY_FLAGS -fprofile-generate=/opt/davcast/pgo -fprofile-update=prefer-atomic -DDAVCAST_PGO_GEN"
-		FLY_LINK="-fprofile-generate"
+		FLY_LINK="$FLY_LINK -fprofile-generate"
 	  elif [[ "$PGO" == "use" ]]; then
 		FLY_FLAGS="$FLY_FLAGS -fprofile-use=$cur_wd/davcast-pgo -fprofile-partial-training -fprofile-correction -Wno-error=coverage-mismatch"
 	  fi
@@ -96,7 +164,7 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 
 	  export CXXFLAGS="${CXXFLAGS} -Wno-error=array-bounds"
 
-	  cmake -S ../davcast-src \
+	  cmake -S ../davcast-src "${TARGET_CMAKE[@]}" \
 	    -DCMAKE_RULE_MESSAGES=OFF \
 	    -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON \
 	    -DCMAKE_BUILD_TYPE="Release" \
@@ -123,6 +191,18 @@ BRANCH="${DAVCAST_BRANCH:-main}"
 		grep -n -m10 -B3 -A8 "error:\|undefined\|\*\*\*" make.log
 		echo "There was an error while building davcast.  Stopping here."
 		exit 1
+	  fi
+
+	  if [[ "$TARGET" == "a4c" ]]; then
+		glibc_max=$(readelf -V flycast | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -uV | tail -1)
+		echo "Highest symbol version: GLIBC_$glibc_max (limit 2.30)"
+		readelf -d flycast | grep NEEDED
+		if [[ -z "$glibc_max" ]] ||
+		   [[ "$(printf '%s\n' "$glibc_max" 2.30 | sort -V | tail -1)" != "2.30" ]] ||
+		   readelf -d flycast | grep -q 'libstdc++'; then
+		  echo "davcast needs a newer glibc than Arkos4Clone has, or libstdc++.  Stopping here."
+		  exit 1
+		fi
 	  fi
 
 	  cp flycast ../davcast

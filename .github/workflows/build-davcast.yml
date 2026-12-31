@@ -7,6 +7,13 @@ on:
         description: Davcast branch or tag to build (main = latest, v1.0.0 = release)
         required: true
         default: 'main'
+      target:
+        description: trixie = dArkOSen, a4c = Arkos4Clone (old glibc)
+        type: choice
+        options:
+          - trixie
+          - a4c
+        default: trixie
 
 jobs:
   build-davcast:
@@ -24,13 +31,25 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}/.ccache
-          key: davcast-ccache-${{ hashFiles('patches/flycastsa-patch*', 'patches/flycastsa27-patch*', 'scripts/davcast.sh') }}
+          key: ${{ inputs.target == 'a4c' && 'davcast-a4c-ccache' || 'davcast-ccache' }}-${{ hashFiles('patches/flycastsa-patch*', 'patches/flycastsa27-patch*', 'scripts/davcast.sh') }}
           restore-keys: |
-            davcast-ccache-
+            ${{ inputs.target == 'a4c' && 'davcast-a4c-ccache' || 'davcast-ccache' }}-
+
+      - name: Cache Arkos4Clone sysroot
+        if: inputs.target == 'a4c'
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.a4c-sysroot
+          key: davcast-a4c-sysroot-sdl2.30.10-${{ hashFiles('scripts/davpsp-a4c-sysroot.sh', 'scripts/davcast.sh') }}
+
+      - name: Make Arkos4Clone sysroot
+        if: inputs.target == 'a4c'
+        run: bash scripts/davpsp-a4c-sysroot.sh "$GITHUB_WORKSPACE/.a4c-sysroot"
 
       - name: Build Davcast in aarch64 Debian Trixie container
         env:
           DAVCAST_REF: ${{ inputs.ref }}
+          DAVCAST_TARGET: ${{ inputs.target }}
         run: |
           mkdir -p ${{ github.workspace }}/.ccache
           docker run --rm --platform linux/arm64 \
@@ -41,6 +60,8 @@ jobs:
             -e DAVCAST_STRIP=1 \
             -e DAVCAST_PGO=use \
             -e DAVCAST_BRANCH="$DAVCAST_REF" \
+            -e DAVCAST_TARGET \
+            -e DAVCAST_SYSROOT=/workspace/.a4c-sysroot \
             debian:trixie \
             bash -c "
               set -e
@@ -58,6 +79,6 @@ jobs:
       - name: Upload built DavCast binary
         uses: actions/upload-artifact@v4
         with:
-          name: davcast
+          name: ${{ inputs.target == 'a4c' && 'davcast-a4c' || 'davcast' }}
           if-no-files-found: error
           path: davcast
