@@ -10,11 +10,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cache ccache
-        uses: actions/cache@v4
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.ccache
-          key: openmsx-lr-ccache-${{ hashFiles('scripts/openmsx-lr.sh', 'patches/openmsx-lr-*') }}
+          key: openmsx-lr-ccache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             openmsx-lr-ccache-
 
@@ -44,6 +44,13 @@ jobs:
               echo '--- newest glibc symbol ---'
               readelf -V cores64/openmsx_libretro.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
             "
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: openmsx-lr-ccache-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Upload openMSX core
         uses: actions/upload-artifact@v4

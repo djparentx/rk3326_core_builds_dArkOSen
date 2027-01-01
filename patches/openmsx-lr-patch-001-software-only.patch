@@ -1,3 +1,18 @@
+--- a/build/libraries.py
++++ b/build/libraries.py
+@@ -248,10 +248,8 @@
+ 			# (never called: its Android build has only the Software output)
+ 			return '-lGLESv3 -lEGL'
+ 		elif environ.get('LIBRETRO') == 'true':
+-			# The libretro core: libGL would pull in GLX and X11. libOpenGL
+-			# and libEGL (glvnd) dispatch to the frontend's context, and
+-			# GLEW is built for EGL.
+-			return '-lOpenGL -lEGL'
++			# Software output only: empty GL functions, no GL library
++			return 'gl-stubs/libgl-stubs.a'
+ 		else:
+ 			return super().getLinkFlags(platform, linkStatic, distroRoot)
+ 
 --- /dev/null
 +++ b/gl-stubs/gl-stubs.c
 @@ -0,0 +1,29 @@

@@ -63,22 +63,19 @@ COMMIT="02184f72dfb1e4ee13a403f95eedd2ee79eb76d0"
 	  # The FM-PAC and the real MSX2+/turbo R machines ask for the NukeYKT FM
 	  # core, about three times the CPU of Okazaki, which C-BIOS MSX2+ uses
 	  sed -i 's#<ym2413-core>NukeYKT<#<ym2413-core>Okazaki<#' share/extensions/*.xml share/machines/*.xml
-	  
+
 	  # Cortex-A35 build flavour, symbols kept (the workflow strips)
 	  printf 'include build/flavour-opt.mk\nCXXFLAGS+=-mcpu=cortex-a35+crc+crypto\nOPENMSX_STRIP:=false\n' > build/flavour-rk3326.mk
 
-	  # Static stand-ins for libOpenGL, libGL and libEGL (gl-stubs.c is added by
-	  # patch 001), found before the system's
+	  # Empty GL functions the core links instead of libOpenGL and libEGL
+	  # (gl-stubs.c and the link flags are in patch 001)
 	  ${STUB_CC:-gcc} -O2 -fPIC -c gl-stubs/gl-stubs.c -o gl-stubs/gl-stubs.o && \
-	  ar rcs gl-stubs/libOpenGL.a gl-stubs/gl-stubs.o && \
-	  cp gl-stubs/libOpenGL.a gl-stubs/libGL.a && \
-	  cp gl-stubs/libOpenGL.a gl-stubs/libEGL.a
+	  ar rcs gl-stubs/libgl-stubs.a gl-stubs/gl-stubs.o
 	  if [[ $? != "0" ]]; then
 		echo " "
 		echo "There was an error while building the GL stubs.  Stopping here."
 		exit 1
 	  fi
-	  export LIBRARY_PATH="$PWD/gl-stubs"
 	  export LIBRETRO=true
 	  openmsx_make="make OPENMSX_TARGET_CPU=aarch64 OPENMSX_TARGET_OS=linux OPENMSX_FLAVOUR=rk3326 PYTHON=python3"
 
@@ -100,7 +97,7 @@ COMMIT="02184f72dfb1e4ee13a403f95eedd2ee79eb76d0"
 		echo "There was an error while building the newest lr-openmsx core.  Stopping here."
 		exit 1
 	  fi
-	  unset LIBRARY_PATH LIBRETRO
+	  unset LIBRETRO
 
 	  core="derived/aarch64-linux-rk3326-3rd/lib/openmsx_libretro.so"
 	  if readelf -d ${core} | grep NEEDED | grep -iE 'GL|X11|wayland|mali'; then
