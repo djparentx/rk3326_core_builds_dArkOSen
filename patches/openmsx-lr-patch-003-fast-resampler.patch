@@ -1,0 +1,11 @@
+--- a/src/libretro/LibretroCore.cc
++++ b/src/libretro/LibretroCore.cc
+@@ -796,6 +796,8 @@
+ 		// uneven pixels next to blueMSX's (Tatsuya79); RetroArch scales to
+ 		// the aspect ratio
+ 		runCommand("set horizontal_stretch 320");
++		// The default (hq) resampler takes more CPU than the rest of the MSX
++		runCommand("set resampler blip");
+ 
+ 		auto& render = reactor->getDisplay().getRenderSettings().getRendererSetting();
+ 		if (render.getEnum() == RenderSettings::RendererID::UNINITIALIZED) {

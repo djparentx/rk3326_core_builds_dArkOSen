@@ -1,0 +1,65 @@
+--- /dev/null
++++ b/gl-stubs/gl-stubs.c
+@@ -0,0 +1,29 @@
++/*
++ * The openMSX libretro core links its desktop OpenGL renderer even when only
++ * the software output is used. DavOS has no desktop OpenGL (libEGL is the
++ * Mali blob), so these empty functions satisfy the link and the core needs no
++ * GL library at all. They are never called: patch 001 forces software output.
++ */
++void *eglGetProcAddress(const char *name) { (void)name; return 0; }
++
++#define NO_GL(name) void name(void) {}
++NO_GL(glBindTexture)
++NO_GL(glBlendFunc)
++NO_GL(glClear)
++NO_GL(glClearColor)
++NO_GL(glDeleteTextures)
++NO_GL(glDisable)
++NO_GL(glDrawArrays)
++NO_GL(glDrawElements)
++NO_GL(glEnable)
++NO_GL(glGenTextures)
++int glGetError(void) { return 0; }
++NO_GL(glGetIntegerv)
++NO_GL(glIsEnabled)
++NO_GL(glPixelStorei)
++NO_GL(glReadPixels)
++NO_GL(glScissor)
++NO_GL(glTexImage2D)
++NO_GL(glTexParameteri)
++NO_GL(glTexSubImage2D)
++NO_GL(glViewport)
+--- a/src/libretro/LibretroCore.cc
++++ b/src/libretro/LibretroCore.cc
+@@ -1431,7 +1431,7 @@
+ 	setupDirectories();
+ 
+ 	// Software: no GL context to wait for, openMSX starts now
+-#if defined(__ANDROID__) || defined(__SWITCH2__)
++#if defined(__ANDROID__) || defined(__SWITCH2__) || defined(__aarch64__)
+ 	// Android and Switch 2: RetroArch has OpenGL ES there, which openMSX's
+ 	// OpenGL renderer does not draw with; the Software output works
+ 	// everywhere
+--- a/src/libretro/libretro_core_options.h
++++ b/src/libretro/libretro_core_options.h
+@@ -100,18 +100,7 @@
+         "The size openMSX draws the picture at, borders included: 320x240 times this. Auto follows the screen mode: 1x for the 256 pixel wide modes, 2x for the 512 wide and interlaced ones.",
+         NULL, "video",
+         {{"auto", "Auto"}, {"1", "1x (320x240)"}, {"2", "2x (640x480)"}, {"3", "3x (960x720)"}, {"4", "4x (1280x960)"}, {NULL, NULL}},
+-        "2"
+-    },
+-    /* Software by default, unlike openMSX, which has only its OpenGL
+-     * renderer: it works with any video driver, RetroArch's shaders do what
+-     * openMSX's scalers and effects would, and run-ahead's state loads are
+-     * cheapest there (Tatsuya79) */
+-    {
+-        "openmsx_video_output", "Video Output (Restart)", NULL,
+-        "Software hands RetroArch the picture as pixels, for any video driver. OpenGL draws through RetroArch's OpenGL context (the gl or glcore video driver), with openMSX's own scalers and effects.",
+-        NULL, "video",
+-        {{"software", "Software"}, {"opengl", "OpenGL"}, {NULL, NULL}},
+-        "software"
++        "auto"
+     },
+     {
+         "openmsx_crop_overscan", "Crop Overscan", NULL,

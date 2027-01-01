@@ -1,0 +1,11 @@
+--- a/src/libretro/LibretroCore.cc
++++ b/src/libretro/LibretroCore.cc
+@@ -146,7 +146,7 @@
+   * <saves>/openmsx. */
+ void setupDirectories()
+ {
+-	std::string system = directory(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) + "/openmsx";
++	std::string system = directory(RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) + "/openmsx_libretro";
+ 	std::string saves = directory(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY) + "/openmsx";
+ 	// openMSX reads both with getenv(), as UTF-8 also on Windows
+ 	auto setVariable = [](const char* name, const std::string& value) {

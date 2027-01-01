@@ -1,0 +1,71 @@
+name: Build openMSX libretro core
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-openmsx-lr-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: openmsx-lr-ccache-${{ hashFiles('scripts/openmsx-lr.sh', 'patches/openmsx-lr-*') }}
+          restore-keys: |
+            openmsx-lr-ccache-
+
+      - name: Build openMSX in aarch64 Debian Trixie container
+        run: |
+          mkdir -p ${{ github.workspace }}/.ccache
+          docker run --rm --platform linux/arm64 \
+            -v ${{ github.workspace }}:/workspace \
+            -w /workspace \
+            -e CCACHE_DIR=/workspace/.ccache \
+            debian:trixie \
+            bash -c "
+              set -e
+              apt-get update
+              apt-get install -y build-essential git cmake pkg-config python3 ccache file \
+                ca-certificates libgl-dev libegl-dev libopengl-dev
+              mkdir -p /usr/local/lib/aarch64-linux-gnu
+              ccache --max-size=1G
+              ./builds.sh openmsx-lr
+              ccache --show-stats
+              mkdir -p cores64/symbols
+              cp cores64/openmsx_libretro.so cores64/symbols/
+              strip cores64/openmsx_libretro.so
+              file cores64/openmsx_libretro.so
+              echo '--- NEEDED libs ---'
+              readelf -d cores64/openmsx_libretro.so | grep NEEDED
+              echo '--- newest glibc symbol ---'
+              readelf -V cores64/openmsx_libretro.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+            "
+
+      - name: Upload openMSX core
+        uses: actions/upload-artifact@v4
+        with:
+          name: openmsx-libretro
+          if-no-files-found: error
+          path: |
+            cores64/openmsx_libretro.so
+            cores64/openmsx_libretro.so.commit
+            cores64/openmsx_libretro.info
+            cores64/openmsx-licenses
+
+      - name: Upload openMSX core with symbols (perf)
+        uses: actions/upload-artifact@v4
+        with:
+          name: openmsx-libretro-symbols
+          if-no-files-found: error
+          path: cores64/symbols/openmsx_libretro.so
+
+      - name: Upload matching source (GPLv2)
+        uses: actions/upload-artifact@v4
+        with:
+          name: openmsx-libretro-source
+          if-no-files-found: error
+          path: cores64/openmsx_libretro-source.tar.gz
