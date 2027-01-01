@@ -62,6 +62,8 @@ COMMIT="02184f72dfb1e4ee13a403f95eedd2ee79eb76d0"
 
 	  # The FM-PAC and the real MSX2+/turbo R machines ask for the NukeYKT FM
 	  # core, about three times the CPU of Okazaki, which C-BIOS MSX2+ uses
+	  sed -i 's#<ym2413-core>NukeYKT<#<ym2413-core>Okazaki<#' share/extensions/*.xml share/machines/*.xml
+	  
 	  # Cortex-A35 build flavour, symbols kept (the workflow strips)
 	  printf 'include build/flavour-opt.mk\nCXXFLAGS+=-mcpu=cortex-a35+crc+crypto\nOPENMSX_STRIP:=false\n' > build/flavour-rk3326.mk
 
